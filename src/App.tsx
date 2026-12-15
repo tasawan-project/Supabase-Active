@@ -34,6 +34,7 @@ import {
 import {
   buildExportBundle,
   createProjectRecord,
+  generateId,
   loadActivityLogs,
   loadProjects,
   loadSettings,
@@ -117,7 +118,7 @@ export default function App() {
   const appendLog = useCallback((entry: Omit<ActivityLogEntry, 'id' | 'timestamp'>) => {
     const newEntry: ActivityLogEntry = {
       ...entry,
-      id: crypto.randomUUID(),
+      id: generateId(),
       timestamp: new Date().toISOString(),
     };
     setLogs((prev) => [newEntry, ...prev].slice(0, 120));

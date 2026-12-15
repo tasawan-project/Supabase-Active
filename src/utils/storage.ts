@@ -12,6 +12,13 @@ const LOGS_STORAGE_KEY = 'supapulse_activity_logs_v1';
 const SETTINGS_STORAGE_KEY = 'supapulse_settings_v1';
 const MAX_LOGS = 120;
 
+export function generateId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `id_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
 export function createEmptyMetrics(): ProjectCheckMetrics {
   return {
     status: 'idle',
@@ -45,7 +52,7 @@ export function loadProjects(): SupabaseProject[] {
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
     return parsed.map((item) => ({
-      id: String(item.id || crypto.randomUUID()),
+      id: String(item.id || generateId()),
       name: String(item.name || 'Untitled Project'),
       supabaseUrl: normalizeSupabaseUrl(String(item.supabaseUrl || '')),
       publishableKey: String(item.publishableKey || ''),
@@ -171,7 +178,7 @@ export function parseImportedProjects(jsonText: string): SupabaseProject[] {
     }
 
     return {
-      id: String(record.id || crypto.randomUUID()),
+      id: String(record.id || generateId()),
       name,
       supabaseUrl,
       publishableKey,
@@ -192,7 +199,7 @@ export function createProjectRecord(values: SupabaseProjectFormValues): Supabase
   const now = new Date().toISOString();
   const cleanUrl = normalizeSupabaseUrl(values.supabaseUrl);
   return {
-    id: crypto.randomUUID(),
+    id: generateId(),
     name: values.name.trim(),
     supabaseUrl: cleanUrl,
     publishableKey: values.publishableKey.trim(),

@@ -39,6 +39,12 @@ jobs:
       - name: TypeScript Lint Check
         run: npm run lint
 
+      - name: Setup Pages
+        id: pages
+        uses: actions/configure-pages@v5
+        with:
+          enablement: true
+
       - name: Build production bundle
         env:
           VITE_BASE_PATH: ./
@@ -46,11 +52,8 @@ jobs:
           npm run build
           touch dist/.nojekyll
           cp dist/index.html dist/404.html
-
-      - name: Setup Pages
-        uses: actions/configure-pages@v5
-        with:
-          enablement: true
+          echo "=== Built dist/index.html ==="
+          cat dist/index.html
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
