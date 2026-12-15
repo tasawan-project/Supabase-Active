@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Activity,
   AlertTriangle,
   CheckCircle2,
   Database,
@@ -21,8 +20,10 @@ import {
   X,
 } from 'lucide-react';
 import { ActivityLogPanel } from './components/ActivityLogPanel';
+import { OfflineIndicator } from './components/OfflineIndicator';
 import { ProjectCard } from './components/ProjectCard';
 import { ProjectFormModal } from './components/ProjectFormModal';
+import { PWAInstallButton } from './components/PWAInstallButton';
 import { SetupGuideModal } from './components/SetupGuideModal';
 import { pingAndCheckProject } from './services/supabaseChecker';
 import {
@@ -486,9 +487,11 @@ export default function App() {
         {/* Brand Wordmark */}
         <div className="flex items-center justify-between px-2 pt-1">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0">
-              <Activity className="w-4 h-4" />
-            </div>
+            <img
+              src="/icon.svg"
+              alt="SupaPulse"
+              className="w-8 h-8 rounded-lg shrink-0"
+            />
             <span className="text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap">
               SupaPulse
             </span>
@@ -676,6 +679,7 @@ export default function App() {
             </div>
 
             <div className="flex items-center gap-2.5 shrink-0">
+              <PWAInstallButton />
               {projects.length > 0 && (
                 <button
                   type="button"
@@ -1005,6 +1009,8 @@ export default function App() {
         onClose={() => setSetupGuideOpen(false)}
         missingProjects={missingRpcProjects}
       />
+
+      <OfflineIndicator />
     </div>
   );
 }
