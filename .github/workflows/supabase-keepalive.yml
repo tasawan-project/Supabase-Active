@@ -1,0 +1,24 @@
+name: Supabase 24/7 Keep-Alive
+
+on:
+  schedule:
+    # รันอัตโนมัติทุก 6 ชั่วโมง เพื่อป้องกันโปรเจกต์ Supabase Free Tier เข้าสู่โหมดพัก
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
+
+jobs:
+  keep-alive:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Ping & Wake All Supabase Projects
+        env:
+          SUPABASE_PROJECTS_JSON: ${{ secrets.SUPABASE_PROJECTS_JSON }}
+        run: node scripts/keepalive-cron.mjs

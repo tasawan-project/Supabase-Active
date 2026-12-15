@@ -1,11 +1,76 @@
-<div align="center">
+# SupaPulse — Multi-Project Supabase Monitor & Keep-Alive
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+แดชบอร์ดสำหรับตรวจสอบสถานะ กระตุ้นโปรเจกต์ (Keep-Alive) และติดตามโควตา Database / Storage ของโปรเจกต์ Supabase หลายโปรเจกต์พร้อมกัน
 
-  <h1>Built with AI Studio</h2>
+## ฟีเจอร์หลัก
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+- **จัดการหลายโปรเจกต์ใน `LocalStorage`**: เพิ่มโปรเจกต์ได้ง่ายด้วยรูปแบบ `.env` (`SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`, `SUPABASE_JWKS_URL`) พร้อมกำหนดโควตา Database / Storage และ Export / Import ไฟล์ JSON เพื่อสำรองข้อมูล
+- **กระตุ้นครบทั้ง Auth, Database และ Storage**:
+  - ยิง `fetch()` ไปยัง `SUPABASE_JWKS_URL` เพื่อเช็ค Auth Service และวัด Latency (ms)
+  - เรียก `supabase.rpc('get_db_size_mb')` เพื่อกระตุ้น PostgreSQL จริงและอ่านขนาด Database (MB)
+  - อ่านทุก Bucket ผ่าน `supabase.storage.listBuckets()` เพื่อคำนวณพื้นที่ใช้งานรวม (MB)
+- **Server Proxy + Static Fallback**: รองรับการทำงานผ่าน Express Server (`/api/check-supabase`) เพื่อหลีกเลี่ยงการบล็อก `sb_secret_...` จากเบราว์เซอร์ และสลับใช้ `SUPABASE_PUBLISHABLE_KEY` อัตโนมัติเมื่อรันบน Static Hosting
+- **Auto-Ping Timer & Activity Log**: ตั้งเวลากระตุ้นอัตโนมัติระหว่างเปิดหน้าเว็บ พร้อมบันทึกประวัติการทำงานล่าสุด
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+---
 
-</div>
+## 1. ติดตั้งฟังก์ชัน SQL บน Supabase (ทำครั้งเดียวต่อโปรเจกต์)
+
+เข้าไปที่ **Supabase Dashboard → SQL Editor** แล้วรันคำสั่งด้านล่าง:
+
+```sql
+CREATE OR REPLACE FUNCTION public.get_db_size_mb()
+RETURNS numeric
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+  SELECT round((pg_database_size(current_database())::numeric / 1048576.0), 2);
+$$;
+
+GRANT EXECUTE ON FUNCTION public.get_db_size_mb() TO anon, authenticated, service_role;
+```
+
+---
+
+## 2. การรันบนเครื่อง (Local Development)
+
+```bash
+npm install
+npm run dev
+```
+
+เปิดเบราว์เซอร์ไปที่ `http://localhost:3000`
+
+---
+
+## 3. การนำขึ้น GitHub และใช้งาน GitHub Actions
+
+### Push โค้ดขึ้น GitHub
+
+> ⚠️ **คำเตือน:** ห้ามนำไฟล์สำรองข้อมูล `supapulse-projects-*.json` ไป commit ขึ้น Public Repository เพราะมี `SUPABASE_SECRET_KEY` อยู่ (ไฟล์ `.gitignore` ได้ตั้งค่าป้องกันไว้ให้แล้ว)
+
+```bash
+git init
+git add .
+git commit -m "Initial commit: SupaPulse Supabase Monitor"
+git branch -M main
+git remote add origin https://github.com/<USERNAME>/<REPO_NAME>.git
+git push -u origin main
+```
+
+### Workflow ที่เตรียมไว้ให้ใน `.github/workflows/`
+
+1. **`ci-deploy.yml` (Build & Deploy GitHub Pages)**
+   - ทำงานอัตโนมัติเมื่อ push ไปที่ branch `main`
+   - รัน `npm run lint` และ `npm run build` จากนั้น Deploy ขึ้น GitHub Pages
+   - **การเปิดใช้งาน:** ไปที่ GitHub Repository → **Settings → Pages → Source** แล้วเลือก **GitHub Actions**
+
+2. **`supabase-keepalive.yml` (กระตุ้น Supabase อัตโนมัติ 24 ชม. ทุก 6 ชั่วโมง)**
+   - รันสคริปต์ `scripts/keepalive-cron.mjs` บน GitHub Actions เพื่อกระตุ้นทั้ง Auth (JWKS), PostgreSQL (`get_db_size_mb`) และ Storage โดยไม่ต้องเปิดคอมพิวเตอร์ทิ้งไว้
+   - **การเปิดใช้งาน:**
+     1. กด **Export JSON** จากแถบเมนูในหน้าเว็บ SupaPulse
+     2. คัดลอกเนื้อหา JSON ทั้งหมด
+     3. ไปที่ GitHub Repository → **Settings → Secrets and variables → Actions → New repository secret**
+     4. ตั้งชื่อ Secret ว่า `SUPABASE_PROJECTS_JSON` แล้ววาง JSON ลงไป
+     5. สามารถทดสอบกดรันได้ทันทีที่แท็บ **Actions → Supabase 24/7 Keep-Alive → Run workflow**

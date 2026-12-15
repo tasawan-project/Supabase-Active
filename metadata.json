@@ -1,0 +1,6 @@
+{
+  "name": "SupaPulse — Multi-Project Supabase Monitor & Keep-Alive",
+  "description": "Dashboard for monitoring multiple Supabase projects, keeping auth services awake via JWKS pings, and tracking Database and Storage quota usage.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
