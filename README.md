@@ -62,9 +62,13 @@ git push -u origin main
 ### Workflow ที่เตรียมไว้ให้ใน `.github/workflows/`
 
 1. **`ci-deploy.yml` (Build & Deploy GitHub Pages)**
-   - ทำงานอัตโนมัติเมื่อ push ไปที่ branch `main`
-   - รัน `npm run lint` และ `npm run build` จากนั้น Deploy ขึ้น GitHub Pages
-   - **การเปิดใช้งาน:** ไปที่ GitHub Repository → **Settings → Pages → Source** แล้วเลือก **GitHub Actions**
+   - ทำงานอัตโนมัติเมื่อ push ไปที่ branch `main` หรือ `master` (หรือกดสั่งรันเองผ่าน `workflow_dispatch`)
+   - รัน `npm run lint` และ `npm run build` พร้อมกำหนด `VITE_BASE_PATH` จาก GitHub Pages อัตโนมัติ แล้ว Deploy ขึ้น **GitHub Pages**
+   - **วิธีเปิดใช้งานและเข้าถึงหน้า Page:**
+     1. ไปที่ GitHub Repository → **Settings → Pages**
+     2. ในหัวข้อ **Build and deployment → Source** เลือก **GitHub Actions**
+     3. ไปที่แท็บ **Actions → CI & Deploy to GitHub Pages** (หากยังไม่รัน กด **Run workflow**)
+     4. เมื่อ deploy สำเร็จ จะได้ลิงก์เข้าใช้งานที่ `https://<USERNAME>.github.io/<REPO_NAME>/` (ดูลิงก์ได้จากหน้า Settings → Pages หรือในขั้นตอน Deploy ของ Action)
 
 2. **`supabase-keepalive.yml` (กระตุ้น Supabase อัตโนมัติ 24 ชม. ทุก 6 ชั่วโมง)**
    - รันสคริปต์ `scripts/keepalive-cron.mjs` บน GitHub Actions เพื่อกระตุ้นทั้ง Auth (JWKS), PostgreSQL (`get_db_size_mb`) และ Storage โดยไม่ต้องเปิดคอมพิวเตอร์ทิ้งไว้
