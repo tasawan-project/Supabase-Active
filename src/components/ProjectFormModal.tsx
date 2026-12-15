@@ -259,7 +259,7 @@ export const ProjectFormModal: React.FC<ProjectFormModalProps> = ({
                 }
               >
                 {parsed.publishableKey && <CheckCircle2 className="w-3.5 h-3.5" />}
-                Publishable Key {parsed.publishableKey ? 'พร้อม' : '(ไม่บังคับ)'}
+                Publishable Key {parsed.publishableKey ? 'พร้อม' : '(แนะนำสำหรับ GitHub Pages)'}
               </span>
               <span aria-hidden="true">·</span>
               <span

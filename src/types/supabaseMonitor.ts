@@ -18,6 +18,7 @@ export interface ProjectCheckMetrics {
   fileCount: number | null;
   buckets: BucketUsageDetail[];
   missingRpcFunction: boolean;
+  missingStorageRpcFunction: boolean;
   lastCheckedAt: string | null;
   errorMessage: string | null;
 }

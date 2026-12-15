@@ -30,6 +30,7 @@ export function createEmptyMetrics(): ProjectCheckMetrics {
     fileCount: null,
     buckets: [],
     missingRpcFunction: false,
+    missingStorageRpcFunction: false,
     lastCheckedAt: null,
     errorMessage: null,
   };
@@ -66,6 +67,7 @@ export function loadProjects(): SupabaseProject[] {
         ...createEmptyMetrics(),
         ...(item.metrics || {}),
         status: item.metrics?.status === 'checking' ? 'idle' : item.metrics?.status || 'idle',
+        missingStorageRpcFunction: Boolean(item.metrics?.missingStorageRpcFunction),
         buckets: Array.isArray(item.metrics?.buckets) ? item.metrics.buckets : [],
       },
     }));

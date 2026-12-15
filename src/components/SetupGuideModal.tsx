@@ -1,12 +1,19 @@
 import React, { useState } from 'react';
 import { Check, Copy, Database, Terminal, X } from 'lucide-react';
-import { GET_DB_SIZE_SQL } from '../services/supabaseChecker';
+import { GET_FULL_SETUP_SQL } from '../services/supabaseChecker';
 import { SupabaseProject } from '../types/supabaseMonitor';
 
 interface SetupGuideModalProps {
   isOpen: boolean;
   onClose: () => void;
   missingProjects: SupabaseProject[];
+}
+
+function describeMissingFunctions(project: SupabaseProject): string {
+  const missing: string[] = [];
+  if (project.metrics.missingRpcFunction) missing.push('get_db_size_mb()');
+  if (project.metrics.missingStorageRpcFunction) missing.push('get_storage_usage()');
+  return missing.length > 0 ? missing.join(', ') : 'SQL RPC';
 }
 
 export const SetupGuideModal: React.FC<SetupGuideModalProps> = ({
@@ -20,7 +27,7 @@ export const SetupGuideModal: React.FC<SetupGuideModalProps> = ({
 
   const handleCopy = async () => {
     try {
-      await navigator.clipboard.writeText(GET_DB_SIZE_SQL);
+      await navigator.clipboard.writeText(GET_FULL_SETUP_SQL);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2000);
     } catch {
@@ -44,10 +51,10 @@ export const SetupGuideModal: React.FC<SetupGuideModalProps> = ({
                 id="setup-guide-title"
                 className="text-base font-semibold text-slate-900 dark:text-slate-100"
               >
-                คู่มือติดตั้งฟังก์ชัน get_db_size_mb() ใน Supabase
+                คู่มือติดตั้งฟังก์ชัน SQL (Database &amp; Storage RPC)
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                จำเป็นสำหรับการอ่านขนาด Database (MB) ผ่าน RPC จากฝั่ง Client
+                จำเป็นสำหรับการอ่านขนาด Database และ Storage (Bucket / ไฟล์) บน GitHub Pages หรือ Static Host
               </p>
             </div>
           </div>
@@ -70,7 +77,12 @@ export const SetupGuideModal: React.FC<SetupGuideModalProps> = ({
               </p>
               <ul className="list-disc list-inside space-y-0.5 font-medium">
                 {missingProjects.map((p) => (
-                  <li key={p.id}>{p.name}</li>
+                  <li key={p.id}>
+                    {p.name}{' '}
+                    <span className="font-mono font-normal text-amber-700 dark:text-amber-300">
+                      ({describeMissingFunctions(p)})
+                    </span>
+                  </li>
                 ))}
               </ul>
             </div>
@@ -91,7 +103,8 @@ export const SetupGuideModal: React.FC<SetupGuideModalProps> = ({
                 02.
               </span>
               <span>
-                คัดลอกโค้ด SQL ด้านล่างไปวางใน Query Editor แล้วกดปุ่ม <strong>Run</strong>
+                คัดลอกโค้ด SQL ด้านล่าง (มีทั้ง <code className="font-mono">get_db_size_mb()</code> และ{' '}
+                <code className="font-mono">get_storage_usage()</code>) ไปวางแล้วกดปุ่ม <strong>Run</strong>
               </span>
             </li>
             <li className="flex gap-2.5">
@@ -99,7 +112,7 @@ export const SetupGuideModal: React.FC<SetupGuideModalProps> = ({
                 03.
               </span>
               <span>
-                กลับมาที่หน้านี้แล้วกดปุ่ม <strong>Ping &amp; Check Now</strong> เพื่อเริ่มดึงขนาด Database
+                กลับมาที่หน้านี้แล้วกดปุ่ม <strong>Ping &amp; Check Now</strong> เพื่อเริ่มดึงขนาด Database และ Storage
               </span>
             </li>
           </ol>
@@ -108,7 +121,7 @@ export const SetupGuideModal: React.FC<SetupGuideModalProps> = ({
             <div className="flex items-center justify-between px-4 py-2.5 bg-slate-900 border-b border-slate-800">
               <span className="inline-flex items-center gap-2 text-xs font-mono text-slate-300">
                 <Database className="w-3.5 h-3.5 text-emerald-400" />
-                get_db_size_mb.sql
+                supapulse_metrics_rpc.sql
               </span>
               <button
                 type="button"
@@ -129,7 +142,7 @@ export const SetupGuideModal: React.FC<SetupGuideModalProps> = ({
               </button>
             </div>
             <pre className="p-4 text-xs font-mono leading-relaxed overflow-x-auto text-emerald-300">
-              <code>{GET_DB_SIZE_SQL}</code>
+              <code>{GET_FULL_SETUP_SQL}</code>
             </pre>
           </div>
         </div>

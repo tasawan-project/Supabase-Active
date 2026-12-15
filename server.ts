@@ -73,6 +73,56 @@ function parseRpcDbSize(data: unknown): number | null {
   return null;
 }
 
+interface ParsedStorageUsage {
+  bucketCount: number;
+  fileCount: number;
+  storageUsedMb: number;
+  buckets: BucketUsageDetail[];
+}
+
+function parseRpcStorageUsage(data: unknown): ParsedStorageUsage | null {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    return null;
+  }
+  const obj = data as Record<string, unknown>;
+  const rawBuckets = Array.isArray(obj.buckets) ? obj.buckets : null;
+  if (!rawBuckets) {
+    return null;
+  }
+
+  const buckets: BucketUsageDetail[] = rawBuckets
+    .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+    .map((item) => {
+      const sizeBytesRaw = Number(item.sizeBytes ?? 0);
+      const sizeBytes = Number.isFinite(sizeBytesRaw) && sizeBytesRaw >= 0 ? sizeBytesRaw : 0;
+      const fileCountRaw = Number(item.fileCount ?? 0);
+      const fileCount = Number.isFinite(fileCountRaw) && fileCountRaw >= 0 ? Math.trunc(fileCountRaw) : 0;
+      return {
+        name: String(item.name || 'unnamed'),
+        isPublic: Boolean(item.isPublic),
+        fileCount,
+        sizeBytes,
+        sizeMb: Number((sizeBytes / BYTES_PER_MB).toFixed(2)),
+      };
+    });
+
+  const totalBytesRaw = Number(obj.sizeBytes ?? buckets.reduce((sum, b) => sum + b.sizeBytes, 0));
+  const totalBytes = Number.isFinite(totalBytesRaw) && totalBytesRaw >= 0 ? totalBytesRaw : 0;
+  const bucketCountRaw = Number(obj.bucketCount ?? buckets.length);
+  const fileCountRaw = Number(
+    obj.fileCount ?? buckets.reduce((sum, b) => sum + b.fileCount, 0)
+  );
+
+  return {
+    bucketCount: Number.isFinite(bucketCountRaw) ? Math.trunc(bucketCountRaw) : buckets.length,
+    fileCount: Number.isFinite(fileCountRaw)
+      ? Math.trunc(fileCountRaw)
+      : buckets.reduce((sum, b) => sum + b.fileCount, 0),
+    storageUsedMb: Number((totalBytes / BYTES_PER_MB).toFixed(2)),
+    buckets,
+  };
+}
+
 async function calculateBucketUsage(
   supabase: SupabaseClient,
   bucketName: string,
@@ -200,9 +250,9 @@ async function runSupabaseCheck(body: CheckRequestBody) {
       },
     });
 
-    const [rpcResult, bucketsResult] = await Promise.all([
+    const [rpcResult, storageRpcResult] = await Promise.all([
       supabase.rpc('get_db_size_mb'),
-      supabase.storage.listBuckets(),
+      supabase.rpc('get_storage_usage'),
     ]);
 
     if (rpcResult.error) {
@@ -220,25 +270,37 @@ async function runSupabaseCheck(body: CheckRequestBody) {
       }
     }
 
-    if (bucketsResult.error) {
-      storageError = `Storage Error: ${bucketsResult.error.message}`;
-    } else {
-      const bucketList = bucketsResult.data ?? [];
-      bucketCount = bucketList.length;
+    const parsedRpcStorage = !storageRpcResult.error
+      ? parseRpcStorageUsage(storageRpcResult.data)
+      : null;
 
-      try {
-        const bucketDetails = await Promise.all(
-          bucketList.map((bucket) =>
-            calculateBucketUsage(supabase, bucket.name, Boolean(bucket.public))
-          )
-        );
-        buckets = bucketDetails;
-        const totalBytes = bucketDetails.reduce((sum, b) => sum + b.sizeBytes, 0);
-        fileCount = bucketDetails.reduce((sum, b) => sum + b.fileCount, 0);
-        storageUsedMb = Number((totalBytes / BYTES_PER_MB).toFixed(2));
-      } catch (err) {
-        storageError =
-          err instanceof Error ? err.message : 'เกิดข้อผิดพลาดในการคำนวณขนาด Storage';
+    if (parsedRpcStorage) {
+      bucketCount = parsedRpcStorage.bucketCount;
+      fileCount = parsedRpcStorage.fileCount;
+      storageUsedMb = parsedRpcStorage.storageUsedMb;
+      buckets = parsedRpcStorage.buckets;
+    } else {
+      const bucketsResult = await supabase.storage.listBuckets();
+      if (bucketsResult.error) {
+        storageError = `Storage Error: ${bucketsResult.error.message}`;
+      } else {
+        const bucketList = bucketsResult.data ?? [];
+        bucketCount = bucketList.length;
+
+        try {
+          const bucketDetails = await Promise.all(
+            bucketList.map((bucket) =>
+              calculateBucketUsage(supabase, bucket.name, Boolean(bucket.public))
+            )
+          );
+          buckets = bucketDetails;
+          const totalBytes = bucketDetails.reduce((sum, b) => sum + b.sizeBytes, 0);
+          fileCount = bucketDetails.reduce((sum, b) => sum + b.fileCount, 0);
+          storageUsedMb = Number((totalBytes / BYTES_PER_MB).toFixed(2));
+        } catch (err) {
+          storageError =
+            err instanceof Error ? err.message : 'เกิดข้อผิดพลาดในการคำนวณขนาด Storage';
+        }
       }
     }
   }
@@ -256,6 +318,7 @@ async function runSupabaseCheck(body: CheckRequestBody) {
     fileCount,
     buckets,
     missingRpcFunction,
+    missingStorageRpcFunction: false,
     lastCheckedAt: checkedAt,
     errorMessage: errors.length > 0 ? errors.join(' | ') : null,
   };

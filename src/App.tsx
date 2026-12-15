@@ -153,7 +153,7 @@ export default function App() {
       const logStatus =
         nextMetrics.status === 'error'
           ? 'error'
-          : nextMetrics.missingRpcFunction
+          : nextMetrics.missingRpcFunction || nextMetrics.missingStorageRpcFunction
             ? 'warning'
             : 'online';
 
@@ -170,6 +170,9 @@ export default function App() {
         summaryParts.push(
           `Storage ${nextMetrics.storageUsedMb.toFixed(2)} MB (${nextMetrics.bucketCount ?? 0} Buckets)`
         );
+      }
+      if (nextMetrics.missingStorageRpcFunction) {
+        summaryParts.push('ยังไม่ได้ติดตั้ง RPC get_storage_usage()');
       }
       if (nextMetrics.errorMessage) {
         summaryParts.push(nextMetrics.errorMessage);
@@ -427,7 +430,10 @@ export default function App() {
   }, [projects]);
 
   const missingRpcProjects = useMemo(
-    () => projects.filter((p) => p.metrics.missingRpcFunction),
+    () =>
+      projects.filter(
+        (p) => p.metrics.missingRpcFunction || p.metrics.missingStorageRpcFunction
+      ),
     [projects]
   );
 
@@ -705,8 +711,9 @@ export default function App() {
                   <AlertTriangle className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5 sm:mt-0" />
                   <div className="text-sm text-amber-950 dark:text-amber-100">
                     <span className="font-semibold">
-                      พบ {missingRpcProjects.length} โปรเจกต์ที่ยังไม่ได้ติดตั้งฟังก์ชัน{' '}
-                      <code className="font-mono">get_db_size_mb()</code>
+                      พบ {missingRpcProjects.length} โปรเจกต์ที่ยังไม่ได้ติดตั้งฟังก์ชัน SQL (
+                      <code className="font-mono">get_db_size_mb()</code> /{' '}
+                      <code className="font-mono">get_storage_usage()</code>)
                     </span>{' '}
                     <span className="text-amber-800 dark:text-amber-200">
                       ({missingRpcProjects.map((p) => p.name).join(', ')})
@@ -906,7 +913,7 @@ export default function App() {
                         className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
                       >
                         <Terminal className="w-4 h-4" />
-                        ดูคู่มือ SQL get_db_size_mb()
+                        ดูคู่มือ SQL Setup (DB &amp; Storage)
                       </button>
                     </div>
                   </section>

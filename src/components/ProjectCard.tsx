@@ -153,18 +153,38 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
           usedMb={metrics.storageUsedMb}
           quotaMb={project.storageQuotaMb}
           subText={storageSubText}
+          missingRpc={metrics.missingStorageRpcFunction}
         />
       </div>
 
       {/* Inline Actionable Alerts (if missing RPC or error) */}
-      {(metrics.missingRpcFunction || metrics.errorMessage) && (
+      {(metrics.missingRpcFunction || metrics.missingStorageRpcFunction || metrics.errorMessage) && (
         <div className="space-y-2">
-          {metrics.missingRpcFunction && (
+          {(metrics.missingRpcFunction || metrics.missingStorageRpcFunction) && (
             <div className="flex items-start justify-between gap-3 p-3 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/70 text-xs text-amber-900 dark:text-amber-200">
               <div className="flex items-start gap-2 min-w-0">
                 <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
                 <p className="leading-relaxed">
-                  ยังไม่มีฟังก์ชัน <code className="font-mono font-semibold">get_db_size_mb()</code> ในฐานข้อมูลนี้
+                  {metrics.missingRpcFunction && metrics.missingStorageRpcFunction ? (
+                    <>
+                      ยังไม่ได้ติดตั้งฟังก์ชัน{' '}
+                      <code className="font-mono font-semibold">get_db_size_mb()</code> และ{' '}
+                      <code className="font-mono font-semibold">get_storage_usage()</code>{' '}
+                      (จำเป็นสำหรับการอ่านขนาด DB และ Storage บน GitHub Pages)
+                    </>
+                  ) : metrics.missingRpcFunction ? (
+                    <>
+                      ยังไม่ได้ติดตั้งฟังก์ชัน{' '}
+                      <code className="font-mono font-semibold">get_db_size_mb()</code>{' '}
+                      ในฐานข้อมูลนี้
+                    </>
+                  ) : (
+                    <>
+                      ยังไม่ได้ติดตั้งฟังก์ชัน{' '}
+                      <code className="font-mono font-semibold">get_storage_usage()</code>{' '}
+                      — Storage RLS บล็อกการอ่าน Bucket/ไฟล์ผ่าน Publishable Key บน GitHub Pages
+                    </>
+                  )}
                 </p>
               </div>
               <button

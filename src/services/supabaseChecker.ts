@@ -16,8 +16,70 @@ AS $$
   SELECT round((pg_database_size(current_database())::numeric / 1048576.0), 2);
 $$;
 
--- 2. กำหนดสิทธิ์ให้ Supabase Client เรียกใช้ผ่าน RPC ได้
 GRANT EXECUTE ON FUNCTION public.get_db_size_mb() TO anon, authenticated, service_role;`;
+
+export const GET_STORAGE_USAGE_SQL = `-- 2. สร้างฟังก์ชันอ่านขนาด Storage, จำนวน Bucket และจำนวนไฟล์ (รองรับ GitHub Pages / Static Hosting)
+CREATE OR REPLACE FUNCTION public.get_storage_usage()
+RETURNS jsonb
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+  WITH bucket_stats AS (
+    SELECT
+      b.name,
+      COALESCE(b.public, false) AS is_public,
+      COUNT(o.id) FILTER (
+        WHERE o.id IS NOT NULL
+          AND COALESCE(o.name, '') <> ''
+          AND o.name <> '.emptyFolderPlaceholder'
+          AND o.name NOT LIKE '%/.emptyFolderPlaceholder'
+          AND o.metadata IS NOT NULL
+      )::int AS file_count,
+      COALESCE(
+        SUM(
+          CASE
+            WHEN o.id IS NOT NULL
+              AND COALESCE(o.name, '') <> ''
+              AND o.name <> '.emptyFolderPlaceholder'
+              AND o.name NOT LIKE '%/.emptyFolderPlaceholder'
+              AND (o.metadata->>'size') ~ '^\\d+$'
+            THEN (o.metadata->>'size')::bigint
+            ELSE 0
+          END
+        ),
+        0
+      )::bigint AS size_bytes
+    FROM storage.buckets b
+    LEFT JOIN storage.objects o ON o.bucket_id = b.id
+    GROUP BY b.id, b.name, b.public
+  )
+  SELECT jsonb_build_object(
+    'bucketCount', (SELECT COUNT(*)::int FROM bucket_stats),
+    'fileCount', COALESCE((SELECT SUM(file_count)::int FROM bucket_stats), 0),
+    'sizeBytes', COALESCE((SELECT SUM(size_bytes)::bigint FROM bucket_stats), 0),
+    'buckets', COALESCE(
+      (
+        SELECT jsonb_agg(
+          jsonb_build_object(
+            'name', name,
+            'isPublic', is_public,
+            'fileCount', file_count,
+            'sizeBytes', size_bytes,
+            'sizeMb', ROUND((size_bytes::numeric / 1048576.0), 2)
+          )
+          ORDER BY name ASC
+        )
+        FROM bucket_stats
+      ),
+      '[]'::jsonb
+    )
+  );
+$$;
+
+GRANT EXECUTE ON FUNCTION public.get_storage_usage() TO anon, authenticated, service_role;`;
+
+export const GET_FULL_SETUP_SQL = `${GET_DB_SIZE_SQL}\n\n${GET_STORAGE_USAGE_SQL}`;
 
 const BYTES_PER_MB = 1024 * 1024;
 
@@ -31,7 +93,8 @@ function isMissingRpcError(error: { code?: string; message?: string; details?: s
     code === '42883' ||
     msg.includes('could not find the function') ||
     msg.includes('does not exist') ||
-    details.includes('get_db_size_mb')
+    details.includes('get_db_size_mb') ||
+    details.includes('get_storage_usage')
   );
 }
 
@@ -60,6 +123,56 @@ function parseRpcDbSize(data: unknown): number | null {
     return parseRpcDbSize(firstVal);
   }
   return null;
+}
+
+interface ParsedStorageUsage {
+  bucketCount: number;
+  fileCount: number;
+  storageUsedMb: number;
+  buckets: BucketUsageDetail[];
+}
+
+function parseRpcStorageUsage(data: unknown): ParsedStorageUsage | null {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    return null;
+  }
+  const obj = data as Record<string, unknown>;
+  const rawBuckets = Array.isArray(obj.buckets) ? obj.buckets : null;
+  if (!rawBuckets) {
+    return null;
+  }
+
+  const buckets: BucketUsageDetail[] = rawBuckets
+    .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+    .map((item) => {
+      const sizeBytesRaw = Number(item.sizeBytes ?? 0);
+      const sizeBytes = Number.isFinite(sizeBytesRaw) && sizeBytesRaw >= 0 ? sizeBytesRaw : 0;
+      const fileCountRaw = Number(item.fileCount ?? 0);
+      const fileCount = Number.isFinite(fileCountRaw) && fileCountRaw >= 0 ? Math.trunc(fileCountRaw) : 0;
+      return {
+        name: String(item.name || 'unnamed'),
+        isPublic: Boolean(item.isPublic),
+        fileCount,
+        sizeBytes,
+        sizeMb: Number((sizeBytes / BYTES_PER_MB).toFixed(2)),
+      };
+    });
+
+  const totalBytesRaw = Number(obj.sizeBytes ?? buckets.reduce((sum, b) => sum + b.sizeBytes, 0));
+  const totalBytes = Number.isFinite(totalBytesRaw) && totalBytesRaw >= 0 ? totalBytesRaw : 0;
+  const bucketCountRaw = Number(obj.bucketCount ?? buckets.length);
+  const fileCountRaw = Number(
+    obj.fileCount ?? buckets.reduce((sum, b) => sum + b.fileCount, 0)
+  );
+
+  return {
+    bucketCount: Number.isFinite(bucketCountRaw) ? Math.trunc(bucketCountRaw) : buckets.length,
+    fileCount: Number.isFinite(fileCountRaw)
+      ? Math.trunc(fileCountRaw)
+      : buckets.reduce((sum, b) => sum + b.fileCount, 0),
+    storageUsedMb: Number((totalBytes / BYTES_PER_MB).toFixed(2)),
+    buckets,
+  };
 }
 
 async function calculateBucketUsage(
@@ -156,7 +269,10 @@ async function checkViaServerProxy(
     if (!payload || typeof payload.status !== 'string') {
       return null;
     }
-    return payload;
+    return {
+      ...payload,
+      missingStorageRpcFunction: Boolean(payload.missingStorageRpcFunction),
+    };
   } catch {
     return null;
   } finally {
@@ -211,6 +327,7 @@ async function checkDirectFromBrowser(
 
   let dbUsedMb: number | null = null;
   let missingRpcFunction = false;
+  let missingStorageRpcFunction = false;
   let dbError: string | null = null;
 
   let storageUsedMb: number | null = null;
@@ -234,23 +351,28 @@ async function checkDirectFromBrowser(
         },
       });
 
-    let activeClient = createSupaClient(secretKey || publishableKey);
-    let [rpcResult, bucketsResult] = await Promise.all([
+    // Skip doomed sb_secret_* browser calls when publishableKey is already provided
+    let usingPublishableKey = !secretKey || (secretKey.startsWith('sb_secret_') && Boolean(publishableKey));
+    let activeClient = createSupaClient(usingPublishableKey ? publishableKey : secretKey);
+
+    let [rpcResult, storageRpcResult] = await Promise.all([
       activeClient.rpc('get_db_size_mb'),
-      activeClient.storage.listBuckets(),
+      activeClient.rpc('get_storage_usage'),
     ]);
 
-    // If Supabase gateway blocks sb_secret_ in browser Origin, retry with publishableKey if available
+    // If Supabase gateway blocks secretKey in browser Origin, retry with publishableKey if available
     if (
+      !usingPublishableKey &&
       (isForbiddenSecretInBrowserError(rpcResult.error) ||
-        isForbiddenSecretInBrowserError(bucketsResult.error)) &&
+        isForbiddenSecretInBrowserError(storageRpcResult.error)) &&
       publishableKey &&
       publishableKey !== secretKey
     ) {
+      usingPublishableKey = true;
       activeClient = createSupaClient(publishableKey);
-      [rpcResult, bucketsResult] = await Promise.all([
+      [rpcResult, storageRpcResult] = await Promise.all([
         activeClient.rpc('get_db_size_mb'),
-        activeClient.storage.listBuckets(),
+        activeClient.rpc('get_storage_usage'),
       ]);
     }
 
@@ -272,31 +394,57 @@ async function checkDirectFromBrowser(
       }
     }
 
-    if (bucketsResult.error) {
-      if (isForbiddenSecretInBrowserError(bucketsResult.error)) {
-        storageError =
-          'Storage Error: Supabase บล็อกการใช้ sb_secret_ จากเบราว์เซอร์โดยตรง';
+    if (!storageRpcResult.error) {
+      const parsedStorage = parseRpcStorageUsage(storageRpcResult.data);
+      if (!parsedStorage) {
+        storageError = 'ไม่สามารถแปลงค่าขนาด Storage จาก get_storage_usage() ได้';
       } else {
-        storageError = `Storage Error: ${bucketsResult.error.message}`;
+        bucketCount = parsedStorage.bucketCount;
+        fileCount = parsedStorage.fileCount;
+        storageUsedMb = parsedStorage.storageUsedMb;
+        buckets = parsedStorage.buckets;
+      }
+    } else if (isForbiddenSecretInBrowserError(storageRpcResult.error)) {
+      storageError =
+        'Storage Error: Supabase บล็อกการใช้ sb_secret_ จากเบราว์เซอร์โดยตรง กรุณาใส่ SUPABASE_PUBLISHABLE_KEY';
+    } else if (isMissingRpcError(storageRpcResult.error)) {
+      // Fallback to Storage API (works for secretKey or public-policy buckets, but RLS hides private buckets under publishableKey)
+      const bucketsResult = await activeClient.storage.listBuckets();
+      if (bucketsResult.error) {
+        if (isForbiddenSecretInBrowserError(bucketsResult.error)) {
+          storageError =
+            'Storage Error: Supabase บล็อกการใช้ sb_secret_ จากเบราว์เซอร์โดยตรง';
+        } else {
+          storageError = `Storage Error: ${bucketsResult.error.message}`;
+        }
+      } else {
+        const bucketList = bucketsResult.data ?? [];
+        if (usingPublishableKey && bucketList.length === 0) {
+          // Under publishable/anon key, Storage RLS silently returns [] instead of an error
+          missingStorageRpcFunction = true;
+        } else {
+          bucketCount = bucketList.length;
+          try {
+            const bucketDetails = await Promise.all(
+              bucketList.map((bucket) =>
+                calculateBucketUsage(activeClient, bucket.name, Boolean(bucket.public))
+              )
+            );
+            buckets = bucketDetails;
+            const totalBytes = bucketDetails.reduce((sum, b) => sum + b.sizeBytes, 0);
+            fileCount = bucketDetails.reduce((sum, b) => sum + b.fileCount, 0);
+            storageUsedMb = Number((totalBytes / BYTES_PER_MB).toFixed(2));
+            if (usingPublishableKey) {
+              missingStorageRpcFunction = true;
+            }
+          } catch (err) {
+            storageError =
+              err instanceof Error ? err.message : 'เกิดข้อผิดพลาดในการคำนวณขนาด Storage';
+          }
+        }
       }
     } else {
-      const bucketList = bucketsResult.data ?? [];
-      bucketCount = bucketList.length;
-
-      try {
-        const bucketDetails = await Promise.all(
-          bucketList.map((bucket) =>
-            calculateBucketUsage(activeClient, bucket.name, Boolean(bucket.public))
-          )
-        );
-        buckets = bucketDetails;
-        const totalBytes = bucketDetails.reduce((sum, b) => sum + b.sizeBytes, 0);
-        fileCount = bucketDetails.reduce((sum, b) => sum + b.fileCount, 0);
-        storageUsedMb = Number((totalBytes / BYTES_PER_MB).toFixed(2));
-      } catch (err) {
-        storageError =
-          err instanceof Error ? err.message : 'เกิดข้อผิดพลาดในการคำนวณขนาด Storage';
-      }
+      storageError = `Storage RPC Error: ${storageRpcResult.error.message}`;
     }
   }
 
@@ -313,6 +461,7 @@ async function checkDirectFromBrowser(
     fileCount,
     buckets,
     missingRpcFunction,
+    missingStorageRpcFunction,
     lastCheckedAt: checkedAt,
     errorMessage: errors.length > 0 ? errors.join(' | ') : null,
   };
@@ -327,6 +476,6 @@ export async function pingAndCheckProject(
     return serverMetrics;
   }
 
-  // Fallback to direct browser check (with publishableKey retry if on static host like GitHub Pages)
+  // Fallback to direct browser check (with publishableKey + SQL RPC on static host like GitHub Pages)
   return checkDirectFromBrowser(project);
 }

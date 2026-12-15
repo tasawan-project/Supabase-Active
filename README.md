@@ -16,9 +16,10 @@
 
 ## 1. ติดตั้งฟังก์ชัน SQL บน Supabase (ทำครั้งเดียวต่อโปรเจกต์)
 
-เข้าไปที่ **Supabase Dashboard → SQL Editor** แล้วรันคำสั่งด้านล่าง:
+เข้าไปที่ **Supabase Dashboard → SQL Editor** แล้วรันคำสั่งด้านล่าง เพื่อให้หน้าเว็บ (รวมถึง GitHub Pages) สามารถอ่านขนาด Database และ Storage (Bucket / จำนวนไฟล์ / ขนาด MB) ได้อย่างถูกต้อง:
 
 ```sql
+-- 1. อ่านขนาด Database (หน่วย MB)
 CREATE OR REPLACE FUNCTION public.get_db_size_mb()
 RETURNS numeric
 LANGUAGE sql
@@ -29,6 +30,67 @@ AS $$
 $$;
 
 GRANT EXECUTE ON FUNCTION public.get_db_size_mb() TO anon, authenticated, service_role;
+
+-- 2. อ่านขนาด Storage, จำนวน Bucket และจำนวนไฟล์ (รองรับ GitHub Pages / Static Hosting)
+CREATE OR REPLACE FUNCTION public.get_storage_usage()
+RETURNS jsonb
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+  WITH bucket_stats AS (
+    SELECT
+      b.name,
+      COALESCE(b.public, false) AS is_public,
+      COUNT(o.id) FILTER (
+        WHERE o.id IS NOT NULL
+          AND COALESCE(o.name, '') <> ''
+          AND o.name <> '.emptyFolderPlaceholder'
+          AND o.name NOT LIKE '%/.emptyFolderPlaceholder'
+          AND o.metadata IS NOT NULL
+      )::int AS file_count,
+      COALESCE(
+        SUM(
+          CASE
+            WHEN o.id IS NOT NULL
+              AND COALESCE(o.name, '') <> ''
+              AND o.name <> '.emptyFolderPlaceholder'
+              AND o.name NOT LIKE '%/.emptyFolderPlaceholder'
+              AND (o.metadata->>'size') ~ '^\d+$'
+            THEN (o.metadata->>'size')::bigint
+            ELSE 0
+          END
+        ),
+        0
+      )::bigint AS size_bytes
+    FROM storage.buckets b
+    LEFT JOIN storage.objects o ON o.bucket_id = b.id
+    GROUP BY b.id, b.name, b.public
+  )
+  SELECT jsonb_build_object(
+    'bucketCount', (SELECT COUNT(*)::int FROM bucket_stats),
+    'fileCount', COALESCE((SELECT SUM(file_count)::int FROM bucket_stats), 0),
+    'sizeBytes', COALESCE((SELECT SUM(size_bytes)::bigint FROM bucket_stats), 0),
+    'buckets', COALESCE(
+      (
+        SELECT jsonb_agg(
+          jsonb_build_object(
+            'name', name,
+            'isPublic', is_public,
+            'fileCount', file_count,
+            'sizeBytes', size_bytes,
+            'sizeMb', ROUND((size_bytes::numeric / 1048576.0), 2)
+          )
+          ORDER BY name ASC
+        )
+        FROM bucket_stats
+      ),
+      '[]'::jsonb
+    )
+  );
+$$;
+
+GRANT EXECUTE ON FUNCTION public.get_storage_usage() TO anon, authenticated, service_role;
 ```
 
 ---
