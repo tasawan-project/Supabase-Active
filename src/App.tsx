@@ -25,6 +25,7 @@ import { ProjectCard } from './components/ProjectCard';
 import { ProjectFormModal } from './components/ProjectFormModal';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { SetupGuideModal } from './components/SetupGuideModal';
+import { SupaPulseLogo } from './components/SupaPulseLogo';
 import { pingAndCheckProject } from './services/supabaseChecker';
 import {
   ActivityLogEntry,
@@ -487,11 +488,7 @@ export default function App() {
         {/* Brand Wordmark */}
         <div className="flex items-center justify-between px-2 pt-1">
           <div className="flex items-center gap-2.5">
-            <img
-              src="/icon.svg"
-              alt="SupaPulse"
-              className="w-8 h-8 rounded-lg shrink-0"
-            />
+            <SupaPulseLogo className="w-8 h-8 shrink-0" />
             <span className="text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap">
               SupaPulse
             </span>
@@ -667,6 +664,7 @@ export default function App() {
               >
                 <Menu className="w-5 h-5" />
               </button>
+              <SupaPulseLogo className="w-7 h-7 shrink-0 lg:hidden" />
               <div className="flex items-center gap-2 text-sm min-w-0">
                 <span className="text-slate-400 dark:text-slate-500 hidden sm:inline whitespace-nowrap">
                   Supabase Monitor
