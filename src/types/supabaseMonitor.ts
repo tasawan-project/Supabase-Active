@@ -64,11 +64,12 @@ export interface ActivityLogEntry {
   message: string;
 }
 
-export type AutoPingIntervalMinutes = 0 | 15 | 30 | 60 | 360;
+export type AutoPingIntervalMinutes = 0 | 15 | 30 | 60 | 360 | 1440 | 4320 | 10080;
 
 export interface AppSettings {
   autoPingMinutes: AutoPingIntervalMinutes;
   theme: 'light' | 'dark';
+  nextAutoPingAt?: number | null;
 }
 
 export interface ExportConfigBundle {

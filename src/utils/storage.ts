@@ -108,17 +108,32 @@ export function loadSettings(): AppSettings {
   try {
     const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
     if (!raw) {
-      return { autoPingMinutes: 60, theme: 'light' };
+      return {
+        autoPingMinutes: 60,
+        theme: 'light',
+        nextAutoPingAt: Date.now() + 60 * 60 * 1000,
+      };
     }
     const parsed = JSON.parse(raw);
-    const validIntervals = [0, 15, 30, 60, 360];
+    const validIntervals = [0, 15, 30, 60, 360, 1440, 4320, 10080];
     const autoPingMinutes = validIntervals.includes(Number(parsed.autoPingMinutes))
       ? (Number(parsed.autoPingMinutes) as AppSettings['autoPingMinutes'])
       : 60;
     const theme = parsed.theme === 'dark' ? 'dark' : 'light';
-    return { autoPingMinutes, theme };
+    const rawNextAt = Number(parsed.nextAutoPingAt);
+    const nextAutoPingAt =
+      autoPingMinutes > 0
+        ? Number.isFinite(rawNextAt) && rawNextAt > 0
+          ? rawNextAt
+          : Date.now() + autoPingMinutes * 60 * 1000
+        : null;
+    return { autoPingMinutes, theme, nextAutoPingAt };
   } catch {
-    return { autoPingMinutes: 60, theme: 'light' };
+    return {
+      autoPingMinutes: 60,
+      theme: 'light',
+      nextAutoPingAt: Date.now() + 60 * 60 * 1000,
+    };
   }
 }
 

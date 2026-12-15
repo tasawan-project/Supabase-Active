@@ -50,10 +50,14 @@ type StatusFilter = 'all' | 'online' | 'error' | 'idle';
 
 function formatCountdown(secondsLeft: number): string {
   const safe = Math.max(0, Math.floor(secondsLeft));
-  const hrs = Math.floor(safe / 3600);
+  const days = Math.floor(safe / 86400);
+  const hrs = Math.floor((safe % 86400) / 3600);
   const mins = Math.floor((safe % 3600) / 60);
   const secs = safe % 60;
   const pad = (n: number) => String(n).padStart(2, '0');
+  if (days > 0) {
+    return `${days} วัน ${pad(hrs)}:${pad(mins)}:${pad(secs)}`;
+  }
   return hrs > 0 ? `${pad(hrs)}:${pad(mins)}:${pad(secs)}` : `${pad(mins)}:${pad(secs)}`;
 }
 
@@ -77,13 +81,19 @@ export default function App() {
     text: string;
   } | null>(null);
 
-  const [secondsUntilNextPing, setSecondsUntilNextPing] = useState<number>(() =>
-    settings.autoPingMinutes > 0 ? settings.autoPingMinutes * 60 : 0
-  );
+  const [secondsUntilNextPing, setSecondsUntilNextPing] = useState<number>(() => {
+    if (settings.autoPingMinutes <= 0) return 0;
+    if (settings.nextAutoPingAt && settings.nextAutoPingAt > Date.now()) {
+      return Math.ceil((settings.nextAutoPingAt - Date.now()) / 1000);
+    }
+    return settings.autoPingMinutes * 60;
+  });
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const projectsRef = useRef<SupabaseProject[]>(projects);
   projectsRef.current = projects;
+  const nextAutoPingAtRef = useRef<number | null>(settings.nextAutoPingAt ?? null);
+  nextAutoPingAtRef.current = settings.nextAutoPingAt ?? null;
 
   // Sync dark mode class on <html>
   useEffect(() => {
@@ -203,6 +213,9 @@ export default function App() {
       } finally {
         setIsCheckingAll(false);
         if (settings.autoPingMinutes > 0) {
+          const nextAt = Date.now() + settings.autoPingMinutes * 60 * 1000;
+          nextAutoPingAtRef.current = nextAt;
+          setSettings((prev) => ({ ...prev, nextAutoPingAt: nextAt }));
           setSecondsUntilNextPing(settings.autoPingMinutes * 60);
         }
       }
@@ -210,27 +223,45 @@ export default function App() {
     [handlePingSingle, settings.autoPingMinutes]
   );
 
-  // Auto-Ping Countdown Timer (active while tab is open)
+  // Auto-Ping Countdown Timer (wall-clock persisted across reloads & background tabs)
   useEffect(() => {
     if (settings.autoPingMinutes <= 0) {
+      nextAutoPingAtRef.current = null;
       setSecondsUntilNextPing(0);
       return;
     }
-    setSecondsUntilNextPing(settings.autoPingMinutes * 60);
-  }, [settings.autoPingMinutes]);
+
+    const targetAt =
+      settings.nextAutoPingAt && settings.nextAutoPingAt > 0
+        ? settings.nextAutoPingAt
+        : Date.now() + settings.autoPingMinutes * 60 * 1000;
+    nextAutoPingAtRef.current = targetAt;
+    setSecondsUntilNextPing(Math.max(0, Math.ceil((targetAt - Date.now()) / 1000)));
+  }, [settings.autoPingMinutes, settings.nextAutoPingAt]);
 
   useEffect(() => {
     if (settings.autoPingMinutes <= 0 || projects.length === 0) return;
 
-    const intervalId = window.setInterval(() => {
-      setSecondsUntilNextPing((prev) => {
-        if (prev <= 1) {
-          void handlePingAll('auto_ping');
-          return settings.autoPingMinutes * 60;
-        }
-        return prev - 1;
-      });
-    }, 1000);
+    const tick = () => {
+      const targetAt =
+        nextAutoPingAtRef.current && nextAutoPingAtRef.current > 0
+          ? nextAutoPingAtRef.current
+          : Date.now() + settings.autoPingMinutes * 60 * 1000;
+      const remaining = Math.ceil((targetAt - Date.now()) / 1000);
+
+      if (remaining <= 0) {
+        const nextAt = Date.now() + settings.autoPingMinutes * 60 * 1000;
+        nextAutoPingAtRef.current = nextAt;
+        setSettings((prev) => ({ ...prev, nextAutoPingAt: nextAt }));
+        setSecondsUntilNextPing(settings.autoPingMinutes * 60);
+        void handlePingAll('auto_ping');
+      } else {
+        setSecondsUntilNextPing(remaining);
+      }
+    };
+
+    tick();
+    const intervalId = window.setInterval(tick, 1000);
 
     return () => window.clearInterval(intervalId);
   }, [settings.autoPingMinutes, projects.length, handlePingAll]);
@@ -861,12 +892,17 @@ export default function App() {
                     <select
                       id="auto-ping-select"
                       value={settings.autoPingMinutes}
-                      onChange={(e) =>
+                      onChange={(e) => {
+                        const nextMinutes = Number(e.target.value) as AutoPingIntervalMinutes;
+                        const nextAt =
+                          nextMinutes > 0 ? Date.now() + nextMinutes * 60 * 1000 : null;
+                        nextAutoPingAtRef.current = nextAt;
                         setSettings((prev) => ({
                           ...prev,
-                          autoPingMinutes: Number(e.target.value) as AutoPingIntervalMinutes,
-                        }))
-                      }
+                          autoPingMinutes: nextMinutes,
+                          nextAutoPingAt: nextAt,
+                        }));
+                      }}
                       className="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 cursor-pointer"
                     >
                       <option value={0}>ปิดใช้งาน</option>
@@ -874,6 +910,9 @@ export default function App() {
                       <option value={30}>ทุก 30 นาที</option>
                       <option value={60}>ทุก 1 ชั่วโมง (แนะนำ)</option>
                       <option value={360}>ทุก 6 ชั่วโมง</option>
+                      <option value={1440}>ทุก 24 ชั่วโมง</option>
+                      <option value={4320}>3 วัน 1 ครั้ง</option>
+                      <option value={10080}>สัปดาห์ละครั้ง</option>
                     </select>
                     {settings.autoPingMinutes > 0 && projects.length > 0 && (
                       <span className="text-xs font-mono tabular-nums text-emerald-700 dark:text-emerald-400 font-medium whitespace-nowrap">
