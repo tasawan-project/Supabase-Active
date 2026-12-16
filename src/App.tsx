@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { ActivityLogPanel } from './components/ActivityLogPanel';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { PWAInstallButton } from './components/PWAInstallButton';
 import { ProjectCard } from './components/ProjectCard';
 import { ProjectFormModal } from './components/ProjectFormModal';
 import { SetupGuideModal } from './components/SetupGuideModal';
@@ -676,6 +677,7 @@ export default function App() {
             </div>
 
             <div className="flex items-center gap-2.5 shrink-0">
+              <PWAInstallButton />
               {projects.length > 0 && (
                 <button
                   type="button"

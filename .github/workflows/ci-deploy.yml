@@ -47,13 +47,15 @@ jobs:
 
       - name: Build production bundle
         env:
-          VITE_BASE_PATH: ./
+          VITE_BASE_PATH: ${{ steps.pages.outputs.base_path != '' && format('{0}/', steps.pages.outputs.base_path) || '/' }}
         run: |
           npm run build
           touch dist/.nojekyll
           cp dist/index.html dist/404.html
           echo "=== Built dist/index.html ==="
           cat dist/index.html
+          echo "=== Built dist/manifest.webmanifest ==="
+          cat dist/manifest.webmanifest
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
